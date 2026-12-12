@@ -6,9 +6,11 @@ import com.longPooling.LongPooling.service.PaymentEventPublisher;
 import com.longPooling.LongPooling.service.PaymentWaiterService;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.context.request.async.DeferredResult;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.Map;
 
@@ -20,10 +22,12 @@ public class PaymentController {
     private final PaymentEventPublisher eventPublisher;
     private final String instancePort;
     private final boolean redisEnabled;
+    private final PaymentSseService sseService;
 
     public PaymentController(
             PaymentWaiterService waiterService,
             PaymentEventPublisher eventPublisher,
+            PaymentSseService sseService,
 
             @Value("${server.port}")
             String instancePort,
@@ -35,6 +39,7 @@ public class PaymentController {
         this.eventPublisher = eventPublisher;
         this.instancePort = instancePort;
         this.redisEnabled = redisEnabled;
+        this.sseService=sseService;
     }
 
     @GetMapping("/{id}/status")
@@ -45,9 +50,9 @@ public class PaymentController {
         return waiterService.register(id);
     }
 
-    @PostMapping("/{id}/callback")
-    public ResponseEntity<Map<String, String>> paymentCallback(@PathVariable String id, @RequestParam(defaultValue = "SUCCESS")
-    String status) {
+    @PostMapping("/{id}/callback/status")
+    public ResponseEntity<Map<String, String>> paymentCallback(@PathVariable String id,
+                                                               @RequestParam(defaultValue = "SUCCESS") String status) {
 
         System.out.println("Bank callback received on instance: " + instancePort);
 
@@ -80,5 +85,19 @@ public class PaymentController {
                         "redisEnabled", redisEnabled
                 )
         );
+    }
+
+
+    @GetMapping(value = "/{id}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter stream(@PathVariable String id) {
+        return sseService.subscribe(id);
+    }
+
+    @PostMapping("/{id}/callback")
+    public ResponseEntity<String> callback(@PathVariable String id, @RequestParam String status) {
+
+        sseService.publish(id, status);
+
+        return ResponseEntity.ok("Callback processed");
     }
 }
